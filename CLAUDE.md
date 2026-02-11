@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+A Flask-based CCTV dashboard that displays live RTSP camera streams via MJPEG in a web browser. It connects to IP cameras using OpenCV, re-encodes frames as JPEG, and serves them as multipart MJPEG streams.
+
+## Running the App
+
+```bash
+cp .env.example .env   # then edit .env with real RTSP URLs
+pip install -r requirements.txt
+python app.py
+# Serves at http://localhost:5555
+```
+
+No build step. No tests. No linter configured.
+
+## Configuration
+
+Camera config lives in `.env` using sequential env vars:
+```
+CAM1_NAME=Camera Depan
+CAM1_URL=rtsp://admin:password@192.168.1.100:554/Streaming/Channels/101
+CAM2_NAME=Camera Ruang Tengah
+CAM2_URL=rtsp://admin:password@192.168.1.101:554/Streaming/Channels/101
+```
+Add more cameras by incrementing the number (`CAM3_*`, `CAM4_*`, etc.). The app stops reading when a `CAM<N>_URL` is missing. Runtime changes via the Settings UI are in-memory only and reset on restart.
+
+## Architecture
+
+**Single-file Flask app** (`app.py`) with one Jinja2 template (`templates/index.html`).
+
+- `CameraStream` class: Each camera runs a background thread that connects to an RTSP URL via `cv2.VideoCapture`, reads frames in a loop, and stores the latest frame. Auto-reconnects on failure (3s delay) and detects stream loss after 30 consecutive read failures.
+- MJPEG endpoint (`/video/<cam_id>`): Generator yields JPEG-encoded frames as multipart responses at ~30fps cap.
+- Camera config is loaded from `.env` at startup via `load_cameras_from_env()`.
+
+**API routes:**
+- `GET /` — Dashboard page
+- `GET /video/<cam_id>` — MJPEG stream
+- `GET /api/status` — JSON status of all cameras (connected/error)
+- `POST /api/update` — Update camera name/URL in memory, restarts stream
+- `GET /api/snapshot/<cam_id>` — Single JPEG frame
+
+**Frontend** (`templates/index.html`): Single-page with inline CSS/JS. Dynamically builds camera cards from Jinja2-injected data. Polls `/api/status` every 3s to update connection indicators. Settings modal allows changing camera name/URL at runtime.
+
+## Key Files
+
+- `.env` — Camera configuration (RTSP URLs with credentials, names). Not committed.
+- `.env.example` — Template for `.env` with placeholder values.
+- `snapshot.json` — TinyTuya device discovery results (not used by the app).
+
+## Dependencies
+
+- Flask 3.1.0 — Web framework
+- opencv-python-headless 4.10.0 — RTSP capture and JPEG encoding (headless = no GUI dependencies)
+- python-dotenv 1.0.1 — Loads `.env` into environment variables

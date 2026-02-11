@@ -1,0 +1,22 @@
+{
+    "timestamp": 1770734618.8348181,
+    "devices": [
+        {
+            "id": "72033034c44f33f6e543",
+            "ip": "192.168.0.114",
+            "active": 2,
+            "ability": 0,
+            "mode": 0,
+            "encrypt": true,
+            "productKey": "key5nck4tavy43jp",
+            "name": "",
+            "key": "",
+            "mac": "c4:4f:33:f6:e5:43",
+            "token": "",
+            "wf_cfg": "",
+            "dev_type": "default",
+            "origin": "broadcast",
+            "ver": "3.3"
+        }
+    ]
+}

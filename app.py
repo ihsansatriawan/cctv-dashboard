@@ -1,0 +1,195 @@
+import cv2
+import os
+import threading
+import time
+from dotenv import load_dotenv
+from flask import Flask, Response, render_template, request, jsonify
+
+load_dotenv()
+
+app = Flask(__name__)
+
+
+def load_cameras_from_env():
+    """Build camera config from CAM<N>_NAME / CAM<N>_URL env vars."""
+    cameras = {}
+    i = 1
+    while True:
+        name = os.environ.get(f"CAM{i}_NAME")
+        url = os.environ.get(f"CAM{i}_URL")
+        if not url:
+            break
+        cameras[f"cam{i}"] = {"name": name or f"Camera {i}", "url": url}
+        i += 1
+    return cameras
+
+
+CAMERAS = load_cameras_from_env()
+
+
+class CameraStream:
+    def __init__(self, cam_id, name, url):
+        self.cam_id = cam_id
+        self.name = name
+        self.url = url
+        self.frame = None
+        self.lock = threading.Lock()
+        self.running = False
+        self.connected = False
+        self.error = None
+        self.thread = None
+
+    def start(self):
+        if self.running:
+            return
+        self.running = True
+        self.thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=5)
+
+    def _capture_loop(self):
+        while self.running:
+            cap = None
+            try:
+                cap = cv2.VideoCapture(self.url)
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
+                if not cap.isOpened():
+                    self.error = "Cannot connect to camera"
+                    self.connected = False
+                    time.sleep(5)
+                    continue
+
+                self.connected = True
+                self.error = None
+                consecutive_failures = 0
+
+                while self.running and consecutive_failures < 30:
+                    ret, frame = cap.read()
+                    if not ret:
+                        consecutive_failures += 1
+                        time.sleep(0.1)
+                        continue
+                    consecutive_failures = 0
+                    with self.lock:
+                        self.frame = frame
+
+                if consecutive_failures >= 30:
+                    self.error = "Stream lost, reconnecting..."
+                    self.connected = False
+
+            except Exception as e:
+                self.error = str(e)
+                self.connected = False
+            finally:
+                if cap:
+                    cap.release()
+                if self.running:
+                    time.sleep(3)
+
+    def get_frame_bytes(self):
+        with self.lock:
+            if self.frame is None:
+                return None
+            _, buf = cv2.imencode(".jpg", self.frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+            return buf.tobytes()
+
+
+# Initialize camera streams
+streams: dict[str, CameraStream] = {}
+for cam_id, cfg in CAMERAS.items():
+    streams[cam_id] = CameraStream(cam_id, cfg["name"], cfg["url"])
+
+
+def generate_mjpeg(cam_id):
+    """Generator that yields MJPEG frames."""
+    while True:
+        stream = streams.get(cam_id)
+        if not stream:
+            break
+        frame_bytes = stream.get_frame_bytes()
+        if frame_bytes:
+            yield (
+                b"--frame\r\n"
+                b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n"
+            )
+        else:
+            time.sleep(0.1)
+        time.sleep(0.033)  # ~30 fps cap
+
+
+@app.route("/")
+def index():
+    cam_data = {
+        cam_id: {"name": s.name, "url": s.url}
+        for cam_id, s in streams.items()
+    }
+    return render_template("index.html", cameras=cam_data)
+
+
+@app.route("/video/<cam_id>")
+def video_feed(cam_id):
+    if cam_id not in streams:
+        return "Camera not found", 404
+    return Response(
+        generate_mjpeg(cam_id),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
+    )
+
+
+@app.route("/api/status")
+def status():
+    result = {}
+    for cam_id, s in streams.items():
+        result[cam_id] = {
+            "name": s.name,
+            "connected": s.connected,
+            "error": s.error,
+        }
+    return jsonify(result)
+
+
+@app.route("/api/update", methods=["POST"])
+def update_camera():
+    data = request.json
+    cam_id = data.get("cam_id")
+    new_url = data.get("url", "").strip()
+    new_name = data.get("name", "").strip()
+
+    if cam_id not in streams:
+        return jsonify({"error": "Camera not found"}), 404
+    if not new_url:
+        return jsonify({"error": "URL is required"}), 400
+
+    stream = streams[cam_id]
+    stream.stop()
+    stream.url = new_url
+    if new_name:
+        stream.name = new_name
+    stream.frame = None
+    stream.connected = False
+    stream.error = None
+    stream.start()
+
+    return jsonify({"ok": True})
+
+
+@app.route("/api/snapshot/<cam_id>")
+def snapshot(cam_id):
+    if cam_id not in streams:
+        return "Camera not found", 404
+    frame_bytes = streams[cam_id].get_frame_bytes()
+    if not frame_bytes:
+        return "No frame available", 503
+    return Response(frame_bytes, mimetype="image/jpeg")
+
+
+if __name__ == "__main__":
+    for s in streams.values():
+        s.start()
+    print("\n  CCTV Dashboard running at: http://localhost:5555\n")
+    app.run(host="0.0.0.0", port=5555, threaded=True)
