@@ -4,10 +4,21 @@ import threading
 import time
 from dotenv import load_dotenv
 from flask import Flask, Response, render_template, request, jsonify
+from ultralytics import YOLO
 
 load_dotenv()
 
 app = Flask(__name__)
+
+# Detection config
+DETECTION_ENABLED = os.environ.get("DETECTION_ENABLED", "true").lower() == "true"
+DETECTION_INTERVAL = int(os.environ.get("DETECTION_INTERVAL", "5"))
+
+# YOLO model (loaded once, shared across threads — thread-safe for inference)
+yolo_model = YOLO("yolov8n.pt") if DETECTION_ENABLED else None
+
+# COCO classes to detect: person=0, car=2, motorcycle=3, bus=5, truck=7
+DETECT_CLASSES = {0: "person", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
 
 
 def load_cameras_from_env():
