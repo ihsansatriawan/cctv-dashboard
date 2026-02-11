@@ -49,6 +49,10 @@ class CameraStream:
         self.connected = False
         self.error = None
         self.thread = None
+        # Detection state
+        self.detections = {}  # {"person": 2, "car": 1}
+        self._cached_boxes = []  # [(x1, y1, x2, y2, label, conf), ...]
+        self._frame_count = 0
 
     def start(self):
         if self.running:
@@ -86,6 +90,16 @@ class CameraStream:
                         time.sleep(0.1)
                         continue
                     consecutive_failures = 0
+                    self._frame_count += 1
+
+                    # Run detection every Nth frame
+                    if DETECTION_ENABLED and yolo_model and self._frame_count % DETECTION_INTERVAL == 0:
+                        self._run_detection(frame)
+
+                    # Draw cached boxes on every frame
+                    if DETECTION_ENABLED and self._cached_boxes:
+                        frame = self._draw_boxes(frame)
+
                     with self.lock:
                         self.frame = frame
 
@@ -101,6 +115,36 @@ class CameraStream:
                     cap.release()
                 if self.running:
                     time.sleep(3)
+
+    def _run_detection(self, frame):
+        """Run YOLOv8 inference and cache results."""
+        results = yolo_model(frame, verbose=False)[0]
+        boxes = []
+        counts = {}
+        for box in results.boxes:
+            cls_id = int(box.cls[0])
+            if cls_id not in DETECT_CLASSES:
+                continue
+            label = DETECT_CLASSES[cls_id]
+            conf = float(box.conf[0])
+            x1, y1, x2, y2 = map(int, box.xyxy[0])
+            boxes.append((x1, y1, x2, y2, label, conf))
+            counts[label] = counts.get(label, 0) + 1
+        self._cached_boxes = boxes
+        self.detections = counts
+
+    def _draw_boxes(self, frame):
+        """Draw cached bounding boxes and labels on the frame."""
+        annotated = frame.copy()
+        for x1, y1, x2, y2, label, conf in self._cached_boxes:
+            color = (0, 255, 0) if label == "person" else (255, 165, 0)
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+            text = f"{label} {conf:.0%}"
+            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+            cv2.rectangle(annotated, (x1, y1 - th - 8), (x1 + tw + 4, y1), color, -1)
+            cv2.putText(annotated, text, (x1 + 2, y1 - 4),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1, cv2.LINE_AA)
+        return annotated
 
     def get_frame_bytes(self):
         with self.lock:
