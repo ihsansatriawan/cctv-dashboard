@@ -28,11 +28,19 @@ CAM2_URL=rtsp://admin:password@192.168.1.101:554/Streaming/Channels/101
 ```
 Add more cameras by incrementing the number (`CAM3_*`, `CAM4_*`, etc.). The app stops reading when a `CAM<N>_URL` is missing. Runtime changes via the Settings UI are in-memory only and reset on restart.
 
+Detection settings:
+```
+DETECTION_ENABLED=true
+DETECTION_INTERVAL=5
+```
+`DETECTION_ENABLED` toggles YOLOv8 object detection on/off. `DETECTION_INTERVAL` sets how many frames to skip between detections (default 5).
+
 ## Architecture
 
 **Single-file Flask app** (`app.py`) with one Jinja2 template (`templates/index.html`).
 
 - `CameraStream` class: Each camera runs a background thread that connects to an RTSP URL via `cv2.VideoCapture`, reads frames in a loop, and stores the latest frame. Auto-reconnects on failure (3s delay) and detects stream loss after 30 consecutive read failures.
+- YOLOv8n model loaded once at startup (shared across threads). Runs inference every Nth frame per camera, caches bounding boxes. Boxes drawn server-side on every frame before JPEG encoding. Detects: person, car, motorcycle, bus, truck.
 - MJPEG endpoint (`/video/<cam_id>`): Generator yields JPEG-encoded frames as multipart responses at ~30fps cap.
 - Camera config is loaded from `.env` at startup via `load_cameras_from_env()`.
 
@@ -56,3 +64,4 @@ Add more cameras by incrementing the number (`CAM3_*`, `CAM4_*`, etc.). The app 
 - Flask 3.1.0 — Web framework
 - opencv-python-headless 4.10.0 — RTSP capture and JPEG encoding (headless = no GUI dependencies)
 - python-dotenv 1.0.1 — Loads `.env` into environment variables
+- ultralytics — YOLOv8 object detection (auto-downloads yolov8n.pt model on first run)
