@@ -204,6 +204,7 @@ def status():
             "name": s.name,
             "connected": s.connected,
             "error": s.error,
+            "detections": s.detections,
         }
     return jsonify(result)
 
