@@ -80,6 +80,16 @@
       color: #888;
     }
 
+    .cam-detections {
+      font-size: 11px;
+      color: #00e676;
+      background: rgba(0, 230, 118, 0.1);
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+
+    .cam-detections:empty { display: none; }
+
     .cam-header button {
       background: #2a2a4a;
       border: none;
@@ -249,6 +259,7 @@
             <span class="status-dot connecting" id="dot-${id}"></span>
             <span class="cam-name" id="name-${id}">${id}</span>
             <span class="cam-status" id="status-${id}">Connecting...</span>
+            <span class="cam-detections" id="detections-${id}"></span>
           </div>
           <button onclick="openModal('${id}')">Settings</button>
         </div>
@@ -278,6 +289,16 @@
             const placeholder = document.getElementById(`placeholder-${id}`);
 
             nameEl.textContent = info.name;
+
+            // Update detection counts
+            const detectEl = document.getElementById(`detections-${id}`);
+            if (info.detections && Object.keys(info.detections).length > 0) {
+              detectEl.textContent = Object.entries(info.detections)
+                .map(([label, count]) => `${count} ${label}${count > 1 ? 's' : ''}`)
+                .join(', ');
+            } else {
+              detectEl.textContent = '';
+            }
 
             if (info.connected) {
               dot.className = "status-dot online";
