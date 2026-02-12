@@ -8,12 +8,27 @@ A Flask-based CCTV dashboard that displays live RTSP camera streams via MJPEG in
 
 ## Running the App
 
+**Setup:**
 ```bash
 cp .env.example .env   # then edit .env with real RTSP URLs
 pip install -r requirements.txt
-python app.py
-# Serves at http://localhost:5555
 ```
+
+**Option 1: Local only**
+```bash
+python app.py          # Serves at http://localhost:5555
+```
+
+**Option 2: With public access (ngrok tunnel)**
+```bash
+./start.sh             # Starts Flask + ngrok, displays both URLs
+./stop.sh              # Stop both services (or Ctrl+C)
+```
+
+**Logs and debugging:**
+- Flask log: `.run/flask.log`
+- Ngrok log: `.run/ngrok.log`
+- Tail logs: `tail -f .run/flask.log`
 
 No build step. No tests. No linter configured.
 
@@ -55,13 +70,46 @@ DETECTION_INTERVAL=5
 
 ## Key Files
 
+- `app.py` — Main Flask application (single file, ~300 lines)
+- `templates/index.html` — Frontend dashboard (single-page app with inline CSS/JS)
 - `.env` — Camera configuration (RTSP URLs with credentials, names). Not committed.
-- `.env.example` — Template for `.env` with placeholder values.
-- `snapshot.json` — TinyTuya device discovery results (not used by the app).
+- `.env.example` — Template for `.env` with placeholder values
+- `start.sh` — Startup script that runs Flask + ngrok together
+- `stop.sh` — Script to stop both services
+- `.run/` — Runtime directory for PID files and logs (auto-created, gitignored)
+- `yolov8n.pt` — YOLOv8 nano model weights (~6MB, auto-downloaded on first run)
+- `snapshot.json` — TinyTuya device discovery results (not used by the app)
 
 ## Dependencies
 
+**Python (in requirements.txt):**
 - Flask 3.1.0 — Web framework
 - opencv-python-headless 4.10.0 — RTSP capture and JPEG encoding (headless = no GUI dependencies)
 - python-dotenv 1.0.1 — Loads `.env` into environment variables
 - ultralytics — YOLOv8 object detection (auto-downloads yolov8n.pt model on first run)
+
+**External (optional):**
+- ngrok — For public URL tunneling (required only if using `start.sh`)
+
+## Startup Scripts
+
+**`start.sh`** — Combined launcher for Flask + ngrok:
+- Creates `.run/` directory for PIDs and logs
+- Checks prerequisites (.env file, ngrok installation)
+- Starts Flask app in background (port 5555)
+- Starts ngrok tunnel pointing to Flask
+- Queries ngrok API to display public URL
+- Traps Ctrl+C to cleanly stop both processes
+- Outputs: local URL, public ngrok URL, log file paths
+
+**`stop.sh`** — Graceful shutdown:
+- Reads PID files from `.run/`
+- Sends kill signals to Flask and ngrok
+- Cleans up PID files
+- Safe to run even if processes aren't running
+
+**Process management:**
+- PIDs stored in `.run/flask.pid` and `.run/ngrok.pid`
+- Both scripts are executable (`chmod +x` already applied)
+- Use `./start.sh` for single-command startup
+- Use `./stop.sh` from another terminal if needed

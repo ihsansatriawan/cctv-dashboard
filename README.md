@@ -46,11 +46,29 @@ CAM3_URL=rtsp://admin:password@192.168.1.102:554/Streaming/Channels/101
 
 ### 3. Run
 
+**Option A: Local only**
 ```bash
 python app.py
 ```
-
 Open your browser to **http://localhost:5555**
+
+**Option B: With public access (ngrok)**
+```bash
+./start.sh
+```
+This starts both the Flask app and ngrok tunnel. You'll get:
+- Local URL: `http://localhost:5555`
+- Public URL: `https://xxxxx.ngrok.io` (printed in terminal)
+
+To stop both services:
+```bash
+./stop.sh
+# or press Ctrl+C if start.sh is running in foreground
+```
+
+**Requirements for ngrok:**
+- Install ngrok: https://ngrok.com/download
+- Optional: Sign up for free account to get longer tunnel sessions
 
 ## Configuration
 
