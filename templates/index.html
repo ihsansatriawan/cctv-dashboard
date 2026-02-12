@@ -220,7 +220,12 @@
 <body>
   <header>
     <h1>CCTV Dashboard</h1>
-    <span class="time" id="clock"></span>
+    <div style="display:flex;align-items:center;gap:16px;">
+      <span class="time" id="clock"></span>
+      {% if auth_enabled %}
+      <a href="/logout" style="color:#888;font-size:13px;text-decoration:none;padding:4px 12px;border:1px solid #333;border-radius:6px;">Logout</a>
+      {% endif %}
+    </div>
   </header>
 
   <div class="grid" id="cameraGrid"></div>

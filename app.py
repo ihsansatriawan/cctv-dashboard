@@ -1,14 +1,32 @@
 import cv2
 import os
+import secrets
 import threading
 import time
+from functools import wraps
 from dotenv import load_dotenv
-from flask import Flask, Response, render_template, request, jsonify
+from flask import Flask, Response, render_template, request, jsonify, session, redirect, url_for
 from ultralytics import YOLO
 
 load_dotenv()
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
+
+# Auth config — set both to enable login protection
+AUTH_USERNAME = os.environ.get("DASHBOARD_USERNAME", "")
+AUTH_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
+AUTH_ENABLED = bool(AUTH_USERNAME and AUTH_PASSWORD)
+
+
+def login_required(f):
+    """Decorator that redirects to login page if auth is enabled and user is not logged in."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if AUTH_ENABLED and not session.get("authenticated"):
+            return redirect(url_for("login"))
+        return f(*args, **kwargs)
+    return decorated
 
 # Detection config
 DETECTION_ENABLED = os.environ.get("DETECTION_ENABLED", "true").lower() == "true"
@@ -177,16 +195,38 @@ def generate_mjpeg(cam_id):
         time.sleep(0.033)  # ~30 fps cap
 
 
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not AUTH_ENABLED:
+        return redirect(url_for("index"))
+    if request.method == "POST":
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        if username == AUTH_USERNAME and password == AUTH_PASSWORD:
+            session["authenticated"] = True
+            return redirect(url_for("index"))
+        return render_template("login.html", error="Username atau password salah")
+    return render_template("login.html", error=None)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
 @app.route("/")
+@login_required
 def index():
     cam_data = {
         cam_id: {"name": s.name, "url": s.url}
         for cam_id, s in streams.items()
     }
-    return render_template("index.html", cameras=cam_data)
+    return render_template("index.html", cameras=cam_data, auth_enabled=AUTH_ENABLED)
 
 
 @app.route("/video/<cam_id>")
+@login_required
 def video_feed(cam_id):
     if cam_id not in streams:
         return "Camera not found", 404
@@ -197,6 +237,7 @@ def video_feed(cam_id):
 
 
 @app.route("/api/status")
+@login_required
 def status():
     result = {}
     for cam_id, s in streams.items():
@@ -210,6 +251,7 @@ def status():
 
 
 @app.route("/api/update", methods=["POST"])
+@login_required
 def update_camera():
     data = request.json
     cam_id = data.get("cam_id")
@@ -235,6 +277,7 @@ def update_camera():
 
 
 @app.route("/api/snapshot/<cam_id>")
+@login_required
 def snapshot(cam_id):
     if cam_id not in streams:
         return "Camera not found", 404
@@ -247,5 +290,8 @@ def snapshot(cam_id):
 if __name__ == "__main__":
     for s in streams.values():
         s.start()
-    print("\n  CCTV Dashboard running at: http://localhost:5555\n")
-    app.run(host="0.0.0.0", port=5555, threaded=True)
+    port = int(os.environ.get("PORT", "5555"))
+    if AUTH_ENABLED:
+        print(f"\n  Auth enabled — login with DASHBOARD_USERNAME / DASHBOARD_PASSWORD")
+    print(f"\n  CCTV Dashboard running at: http://localhost:{port}\n")
+    app.run(host="0.0.0.0", port=port, threaded=True)
